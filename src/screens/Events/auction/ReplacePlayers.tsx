@@ -21,7 +21,6 @@ export default function ReplacePlayers({ eventId, teams, lots }: { eventId: stri
     const [outLot, setOutLot] = useState<ApiAuctionLot | null>(null);
     const [inLot, setInLot] = useState<ApiAuctionLot | null>(null);
     const [q, setQ] = useState('');
-    const [price, setPrice] = useState('');
     const [reason, setReason] = useState('');
     const [openTeam, setOpenTeam] = useState<string | null>(null);
 
@@ -38,25 +37,23 @@ export default function ReplacePlayers({ eventId, teams, lots }: { eventId: stri
         setOutLot(l);
         setInLot(null);
         setQ('');
-        setPrice('');
         setReason('');
     };
-    const pick = (l: ApiAuctionLot) => {
-        setInLot(l);
-        setPrice(String(l.effectiveBasePriceInr ?? ''));
-    };
+    const pick = (l: ApiAuctionLot) => setInLot(l);
+    const backedOut = lots.filter((l) => l.backedOut).sort((a, b) => (a.backedOut!.at < b.backedOut!.at ? -1 : 1));
 
     const needle = q.trim().toLowerCase();
     const candidates = outLot
         ? lots
-              .filter((l) => l.id !== outLot.id && l.status !== 'LIVE' && !(l.status === 'SOLD' && l.teamId === outLot.teamId))
+              .filter((l) => l.id !== outLot.id && l.status !== 'LIVE' && !l.backedOut && !(l.status === 'SOLD' && l.teamId === outLot.teamId))
               .filter((l) => !needle || l.name.toLowerCase().includes(needle) || String(l.number ?? '').includes(needle) || (l.teamId && teamById.get(l.teamId)?.name.toLowerCase().includes(needle)))
               .sort((a, b) => Number(a.status === 'SOLD') - Number(b.status === 'SOLD') || (a.number ?? 0) - (b.number ?? 0))
         : [];
 
     const swap = !!inLot && inLot.status === 'SOLD' && !!inLot.teamId;
     const team = outLot?.teamId ? teamById.get(outLot.teamId) : undefined;
-    const newPrice = swap ? (inLot?.priceInr ?? 0) : Number(price) || 0;
+    // Rule: replacement players are always bought at base price.
+    const newPrice = swap ? (inLot?.priceInr ?? 0) : (inLot?.effectiveBasePriceInr ?? 0);
     const remainingNow = team ? team.purseInr - spentBy(team.id, lots) : 0;
     const remainingAfter = remainingNow + (outLot?.priceInr ?? 0) - newPrice;
     const otherTeam = swap && inLot?.teamId ? teamById.get(inLot.teamId) : undefined;
@@ -83,9 +80,32 @@ export default function ReplacePlayers({ eventId, teams, lots }: { eventId: stri
                 <h2>Replace a player</h2>
                 <p className="text-muted-foreground text-xs mt-1">
                     For a substitution agreed after the auction. Pick the player leaving a team, then anyone else in the event: a player not in a team joins at their base price
-                    (editable) and the outgoing player becomes unsold; a player from another team swaps teams with them. Upcoming line-ups follow; played ties keep their history.
+                    and the outgoing player is marked as backed out and replaced; a player from another team swaps teams with them. Upcoming line-ups follow; played ties keep
+                    their history.
                 </p>
+                <NoRefundNote className="mt-3" />
             </div>
+            {backedOut.length > 0 && (
+                <div className="mt-4 rounded-lg border border-border">
+                    <p className="border-b border-border px-3 py-2 text-sm font-semibold">
+                        Backed out · replaced <span className="text-muted-foreground font-normal">({backedOut.length}) · no refund</span>
+                    </p>
+                    <ul className="divide-y divide-border">
+                        {backedOut.map((l) => (
+                            <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                                <span className="font-medium">
+                                    <span className="text-muted-foreground mr-1.5">{no(l.number)}</span>
+                                    {l.name}
+                                </span>
+                                <span className="pp-status pp-status-warning">Replaced · no refund</span>
+                                <span className="text-muted-foreground w-full text-xs">
+                                    {l.backedOut!.details} · {new Date(l.backedOut!.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
             <div className="mt-4 divide-y divide-border rounded-lg border border-border">
                 {squads.map(({ team: t, players }) => (
                     <div key={t.id}>
@@ -186,11 +206,15 @@ export default function ReplacePlayers({ eventId, teams, lots }: { eventId: stri
                                 </button>
                             </div>
                             {!swap && (
-                                <label className="block space-y-1.5 text-sm">
-                                    <span>Price (₹)</span>
-                                    <Input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} />
-                                    <span className="text-muted-foreground block text-xs">Defaults to {inLot.name}’s base price. {outLot?.name} goes back to unsold.</span>
-                                </label>
+                                <div className="space-y-2 text-sm">
+                                    <p>
+                                        Price: <b>{rupees(newPrice)}</b> <span className="text-muted-foreground text-xs">(base price)</span>
+                                    </p>
+                                    <p className="text-muted-foreground text-xs">
+                                        {outLot?.name} will be marked as <b className="text-foreground">backed out · replaced</b>.
+                                    </p>
+                                    <NoRefundNote />
+                                </div>
                             )}
                             <div className="text-muted-foreground text-xs">
                                 {team?.name} remaining purse: {rupees(remainingNow)} → <b className={remainingAfter < 0 ? 'text-[hsl(var(--admin-status-red))]' : 'text-foreground'}>{rupees(remainingAfter)}</b>
@@ -212,12 +236,22 @@ export default function ReplacePlayers({ eventId, teams, lots }: { eventId: stri
                         <Button variant="outline" disabled={mutation.isPending} onClick={() => setOutLot(null)}>
                             Cancel
                         </Button>
-                        <Button disabled={!inLot || mutation.isPending || (!swap && price === '')} onClick={() => mutation.mutate()}>
+                        <Button disabled={!inLot || mutation.isPending} onClick={() => mutation.mutate()}>
                             {mutation.isPending ? 'Saving…' : swap ? 'Swap players' : 'Replace player'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
         </section>
+    );
+}
+
+/** The event's replacement policy, shown wherever an admin replaces a player. */
+function NoRefundNote({ className = '' }: { className?: string }) {
+    return (
+        <div className={`rounded-md border border-[hsl(var(--admin-status-amber))] bg-[hsl(var(--admin-status-amber)/0.08)] px-3 py-2 text-xs ${className}`}>
+            <p className="font-semibold">No refunds to players backing out after selection in the auction.</p>
+            <p className="text-muted-foreground mt-0.5">All replacement players are bought at base price. Their entry fee is not reversed either.</p>
+        </div>
     );
 }

@@ -61,6 +61,8 @@ declare global {
         reauctioned: boolean;
         retained: boolean;
         corrected: boolean;
+        /** Backed out after the auction and was replaced in their team (no refund). */
+        backedOut?: { at: string; details: string } | null;
     }
 
     interface ApiAuctionState {

@@ -329,10 +329,12 @@ export default function AdminEventDetailPage() {
                                                 <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{p.razorpayOrderId ?? '—'}</td>
                                                 {can('events.payouts') && (
                                                     <td className="px-4 py-3 text-right">
-                                                        {p.canRefund && (
+                                                        {p.canRefund ? (
                                                             <Button size="sm" variant="outline" onClick={() => openRefund(p)}>
                                                                 Refund
                                                             </Button>
+                                                        ) : (
+                                                            p.refundBlockedReason && <span className="whitespace-nowrap text-xs text-muted-foreground">{p.refundBlockedReason}</span>
                                                         )}
                                                     </td>
                                                 )}

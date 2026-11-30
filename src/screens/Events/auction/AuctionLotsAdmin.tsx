@@ -206,9 +206,10 @@ export default function AuctionLotsAdmin({
                                         <td>{rupees(l.effectiveBasePriceInr)}</td>
                                         <td className="capitalize text-muted-foreground">
                                             <span
-                                                className={`pp-status pp-status-${l.retained ? 'info' : l.status === 'SOLD' ? 'success' : l.status === 'UNSOLD' ? 'danger' : l.status === 'LIVE' ? 'warning' : 'neutral'}`}
+                                                className={`pp-status pp-status-${l.backedOut ? 'warning' : l.retained ? 'info' : l.status === 'SOLD' ? 'success' : l.status === 'UNSOLD' ? 'danger' : l.status === 'LIVE' ? 'warning' : 'neutral'}`}
+                                                title={l.backedOut ? `${l.backedOut.details} Entry fee not reversed.` : undefined}
                                             >
-                                                {l.retained ? 'Retained' : l.status === 'LIVE' ? 'On the block' : l.status.toLowerCase()}
+                                                {l.backedOut ? 'Replaced · no refund' : l.retained ? 'Retained' : l.status === 'LIVE' ? 'On the block' : l.status.toLowerCase()}
                                             </span>
                                             {l.retained && <span className="block text-xs mt-1">{rupees(l.priceInr ?? 0)}</span>}
                                         </td>

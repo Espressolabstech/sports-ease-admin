@@ -154,6 +154,8 @@ export interface EventEntrantRow {
     refund: { amount: number; refundId: string | null; at: string } | null;
     /** Paid online through PlayPass and not refunded yet. */
     canRefund: boolean;
+    /** Auction events: why this paid player can't be refunded (in a team, or backed out after selection). */
+    refundBlockedReason?: string | null;
     registeredAt: string;
     needsAttention: boolean;
     /**

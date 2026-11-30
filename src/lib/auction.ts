@@ -102,6 +102,7 @@ export const KIND_LABELS: Record<string, string> = {
     retain: 'Player retained',
     unretain: 'Retention removed',
     replace: 'Player replaced',
+    replaced_out: 'Backed out · replaced (no refund)',
     purse: 'Purse changed',
     team_added: 'Team added',
     team_renamed: 'Team renamed',
