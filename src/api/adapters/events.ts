@@ -298,7 +298,10 @@ export const voidEventPayout = (payoutId: string, reason: string) =>
 
 /** Refunds the player's online fee through Razorpay and cancels their registration. */
 export const refundEventEntrant = (eventId: string, entrantId: string, data: { amount: number; reason?: string }) =>
-    apiClient<{ refundId: string; amount: number }>({ url: endpoints.eventEntrantRefund(eventId, entrantId), method: 'POST', data });
+    apiClient<{ refundId: string; amount: number; emailedTo: string | null; hasEmail: boolean }>({ url: endpoints.eventEntrantRefund(eventId, entrantId), method: 'POST', data });
+/** Sends the refund email with dummy data to any address (nothing is refunded). */
+export const sendTestRefundEmail = (eventId: string, email: string) =>
+    apiClient<{ to: string }>({ url: endpoints.eventRefundEmailTest(eventId), method: 'POST', data: { email } });
 
 // ───── Court Collective league: per-team round locks + change ledger ─────
 export type LeagueLockState = 'locked' | 'unlocked' | 'auto';

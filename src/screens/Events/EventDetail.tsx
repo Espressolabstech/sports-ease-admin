@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Banknote, CalendarDays, Hourglass, MapPin, Percent, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Banknote, CalendarDays, Hourglass, Mail, MapPin, Percent, Users, Wallet } from 'lucide-react';
 import { StatusBadge } from '../../components/admin/StatusBadge';
 import { Skeleton } from '../../components/ui/skeleton';
 import { Button } from '../../components/ui/button';
@@ -10,7 +10,7 @@ import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
-import { createEventPayout, getEventDetail, refundEventEntrant, voidEventPayout, type EventEntrantRow, type EventPayoutRecord } from '../../api/adapters/events';
+import { createEventPayout, getEventDetail, refundEventEntrant, sendTestRefundEmail, voidEventPayout, type EventEntrantRow, type EventPayoutRecord } from '../../api/adapters/events';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import EventLedger from './EventLedger';
 import HostViewersPanel from './HostViewersPanel';
@@ -44,6 +44,8 @@ export default function AdminEventDetailPage() {
     const [voidReason, setVoidReason] = useState('');
     const [refunding, setRefunding] = useState<EventEntrantRow | null>(null);
     const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
+    const [testEmailOpen, setTestEmailOpen] = useState(false);
+    const [testEmail, setTestEmail] = useState('');
     const [form, setForm] = useState({ method: 'Bank transfer', reference: '', notes: '', paidAt: new Date().toISOString().slice(0, 10) });
 
     const { data, isLoading } = useQuery({
@@ -89,6 +91,9 @@ export default function AdminEventDetailPage() {
         onSuccess: (res) => {
             const amount = res?.amount ?? Number(refundForm.amount);
             toast.success(`Refund of ${inr(amount, { decimals: true })} started for ${refunding?.name}. Razorpay sends it to their account in 5–7 working days.`);
+            if (res?.emailedTo) toast.success(`Refund email sent to ${res.emailedTo}`);
+            else if (res && !res.hasEmail) toast.warning(`${refunding?.name} has no email on file, so no refund email was sent.`);
+            else if (res) toast.warning('The refund went through, but the refund email could not be sent.');
             setRefunding(null);
             refresh();
         },
@@ -96,6 +101,14 @@ export default function AdminEventDetailPage() {
             toast.error(err.message || 'Could not refund');
             refresh();
         },
+    });
+    const testEmailMutation = useMutation({
+        mutationFn: () => sendTestRefundEmail(eventId!, testEmail.trim()),
+        onSuccess: () => {
+            toast.success(`Test refund email sent to ${testEmail.trim()}`);
+            setTestEmailOpen(false);
+        },
+        onError: (err: { message?: string }) => toast.error(err.message || 'Could not send the test email'),
     });
     const openRefund = (p: EventEntrantRow) => {
         setRefundForm({ amount: String(data?.event.priceInr ?? ''), reason: '' });
@@ -241,6 +254,13 @@ export default function AdminEventDetailPage() {
 
             {tab === 'players' && (
                 <div className="space-y-4">
+                    {can('events.payouts') && (
+                        <div className="flex justify-end">
+                            <Button size="sm" variant="outline" onClick={() => setTestEmailOpen(true)}>
+                                <Mail className="mr-1.5 h-4 w-4" /> Test refund email
+                            </Button>
+                        </div>
+                    )}
                     <PillTabs
                         tabs={[
                             { key: 'all', label: 'All' },
@@ -501,7 +521,7 @@ export default function AdminEventDetailPage() {
                             </span>
                         </label>
                         <Textarea
-                            placeholder="Reason (optional, saved in the ledger)"
+                            placeholder="Reason (optional): saved in the ledger and shown to the player in the refund email"
                             value={refundForm.reason}
                             onChange={(e) => setRefundForm((f) => ({ ...f, reason: e.target.value }))}
                         />
@@ -520,6 +540,27 @@ export default function AdminEventDetailPage() {
                             onClick={() => refundMutation.mutate()}
                         >
                             {refundMutation.isPending ? 'Refunding…' : `Refund ${inr(Number(refundForm.amount) || 0)}`}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={testEmailOpen} onOpenChange={(o) => !testEmailMutation.isPending && setTestEmailOpen(o)}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Send a test refund email</DialogTitle>
+                        <DialogDescription>
+                            Sends the refund email with dummy data (Test Player, refund ID rfnd_TEST1234567890) to the address below, with [TEST] in the subject.
+                            Nothing is refunded and no player is emailed.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <Input type="email" autoFocus placeholder="you@example.com" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} />
+                    <DialogFooter>
+                        <Button variant="outline" disabled={testEmailMutation.isPending} onClick={() => setTestEmailOpen(false)}>
+                            Cancel
+                        </Button>
+                        <Button disabled={testEmailMutation.isPending || !/^\S+@\S+\.\S+$/.test(testEmail.trim())} onClick={() => testEmailMutation.mutate()}>
+                            {testEmailMutation.isPending ? 'Sending…' : 'Send test email'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

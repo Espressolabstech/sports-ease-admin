@@ -51,6 +51,7 @@ export const endpoints = {
     eventPayouts: (eventId: string) => `/admin/events/${eventId}/payouts`,
     eventPayoutVoid: (payoutId: string) => `/admin/events/payouts/${payoutId}/void`,
     eventEntrantRefund: (eventId: string, entrantId: string) => `/admin/events/${eventId}/entrants/${entrantId}/refund`,
+    eventRefundEmailTest: (eventId: string) => `/admin/events/${eventId}/refund-email/test`,
     eventLeagueLocks: (eventId: string) => `/admin/events/${eventId}/league/locks`,
     eventLeagueLog: (eventId: string) => `/admin/events/${eventId}/league/log`,
     eventLeagueReset: (eventId: string) => `/admin/events/${eventId}/league/reset`,
