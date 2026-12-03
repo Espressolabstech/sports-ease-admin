@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Banknote, CalendarDays, Hourglass, Mail, MapPin, Percent, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Banknote, CalendarDays, Download, Hourglass, Mail, MapPin, Percent, Users, Wallet } from 'lucide-react';
 import { StatusBadge } from '../../components/admin/StatusBadge';
 import { Skeleton } from '../../components/ui/skeleton';
 import { Button } from '../../components/ui/button';
@@ -17,6 +17,7 @@ import HostViewersPanel from './HostViewersPanel';
 import AuctionAdminPanel from './auction/AuctionAdminPanel';
 import LeagueAdminPanel from './LeagueAdminPanel';
 import BatchRefundDialog from './BatchRefundDialog';
+import PaymentsReportDialog from './PaymentsReportDialog';
 import { FinancialBreakdown, PayoutBadge, PillTabs, Row, StatCard } from './shared';
 import { fmtDate, fmtDateTime, inr } from './format';
 
@@ -31,6 +32,9 @@ const time12 = (hhmm: string | null) => {
     const [h, m] = hhmm.split(':').map(Number);
     return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 };
+
+/** Events created without a limit store a huge capacity: show just the count for those. */
+const NO_CAP = 100000;
 
 export default function AdminEventDetailPage() {
     const { eventId } = useParams();
@@ -47,6 +51,7 @@ export default function AdminEventDetailPage() {
     const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [batchPlayers, setBatchPlayers] = useState<EventEntrantRow[] | null>(null);
+    const [reportOpen, setReportOpen] = useState(false);
     const [testEmailOpen, setTestEmailOpen] = useState(false);
     const [testEmail, setTestEmail] = useState('');
     const [form, setForm] = useState({ method: 'Bank transfer', reference: '', notes: '', paidAt: new Date().toISOString().slice(0, 10) });
@@ -131,7 +136,7 @@ export default function AdminEventDetailPage() {
         return <div className="rounded-xl bg-card py-16 text-center text-sm text-muted-foreground shadow-sm">Tournament not found.</div>;
     }
 
-    const { event, host, stats, financials, entrants, play, rates, payout, payouts } = data;
+    const { event, host, stats, financials, entrants, play, rates, payout, payouts, totals } = data;
     const canPay = can('events.payouts') && payout.canPayout;
     const payoutBlockedReason = !can('events.payouts')
         ? "Your role can't record payouts."
@@ -207,7 +212,7 @@ export default function AdminEventDetailPage() {
             )}
 
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-                <StatCard label="Confirmed" value={`${stats.registered}/${event.capacity}`} icon={Users} tone="text-[hsl(var(--admin-lime))]" hint={`${stats.checkedIn} checked in`} />
+                <StatCard label="Confirmed" value={event.capacity > 0 && event.capacity < NO_CAP ? `${stats.registered}/${event.capacity}` : stats.registered} icon={Users} tone="text-[hsl(var(--admin-lime))]" hint={`${stats.checkedIn} checked in`} />
                 <StatCard label="Waitlisted" value={stats.waitlisted} icon={Hourglass} tone="text-[hsl(var(--admin-status-amber))]" />
                 <StatCard label="Online collected" value={inr(financials.onlineGross)} icon={Banknote} tone="text-[hsl(var(--admin-lime))]" hint={`${stats.paidOnline} payments`} />
                 <StatCard label="Platform fee" value={inr(financials.platformFee, { decimals: true })} icon={Percent} tone="text-[hsl(var(--admin-lime))]" />
@@ -440,6 +445,32 @@ export default function AdminEventDetailPage() {
             )}
 
             {tab === 'financials' && (
+                <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-sm text-muted-foreground">All online payments since registration opened, refunded ones included.</p>
+                        <Button variant="outline" size="sm" onClick={() => setReportOpen(true)}>
+                            <Download className="mr-1.5 h-4 w-4" /> Download report
+                        </Button>
+                    </div>
+                    {totals && (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <StatCard
+                                label="Total collected"
+                                value={inr(totals.collected, { decimals: true })}
+                                icon={Banknote}
+                                tone="text-[hsl(var(--admin-lime))]"
+                                hint={`${totals.payments} payment${totals.payments === 1 ? '' : 's'} · before refunds`}
+                            />
+                            <StatCard
+                                label="Total refunded"
+                                value={inr(totals.refunded, { decimals: true })}
+                                icon={Wallet}
+                                tone="text-[hsl(var(--admin-status-amber))]"
+                                hint={`${totals.refunds} refund${totals.refunds === 1 ? '' : 's'}`}
+                            />
+                            <StatCard label="Kept after refunds" value={inr(totals.net, { decimals: true })} hint="Total collected less total refunded, before fees" />
+                        </div>
+                    )}
                 <div className="grid gap-6 lg:grid-cols-2">
                     <div className="rounded-xl bg-card p-6 shadow-sm">
                         <h2 className="mb-3 text-sm font-semibold">Financial breakdown</h2>
@@ -460,6 +491,7 @@ export default function AdminEventDetailPage() {
                             direct payments are recorded as collected by the host and are shown for reference.
                         </p>
                     </div>
+                </div>
                 </div>
             )}
             {tab === 'payouts' && (
@@ -566,6 +598,8 @@ export default function AdminEventDetailPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {eventId && <PaymentsReportDialog eventId={eventId} open={reportOpen} onClose={() => setReportOpen(false)} />}
 
             {eventId && batchPlayers && (
                 <BatchRefundDialog

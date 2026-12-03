@@ -45,6 +45,7 @@ export const endpoints = {
     eventsSummary: '/admin/events/summary',
     events: '/admin/events',
     eventDetail: (id: string) => `/admin/events/${id}`,
+    eventPaymentsReport: (id: string) => `/admin/events/${id}/payments-report`,
     eventHosts: '/admin/event-hosts',
     eventHostDetail: (id: string) => `/admin/event-hosts/${id}`,
     eventLedger: '/admin/events/ledger',

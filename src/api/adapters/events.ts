@@ -166,7 +166,17 @@ export interface EventEntrantRow {
     manualPayment: { proofUrl: string | null; upiRef: string | null } | null;
 }
 
+/** Every online payment ever taken (refunded ones included) and everything refunded since. */
+export interface EventTotals {
+    collected: number;
+    payments: number;
+    refunded: number;
+    refunds: number;
+    net: number;
+}
+
 export interface EventDetail {
+    totals?: EventTotals;
     event: {
         id: string;
         slug: string;
@@ -402,3 +412,59 @@ export const createHostViewer = (eventId: string, data: { phone: string; name: s
 
 export const deleteHostViewer = (eventId: string, viewerId: string) =>
     apiClient<null>({ url: endpoints.eventHostViewer(eventId, viewerId), method: 'DELETE' });
+
+export interface ReportMoneyInRow {
+    registrationId: string;
+    payerName: string;
+    mobile: string;
+    playersCovered: string;
+    paidFor: string;
+    paymentDate: string | null;
+    paymentMode: string;
+    receivedInto: string;
+    orderId: string;
+    paymentRef: string;
+    bankRef: string;
+    invoiceNo: string;
+    amount: number;
+    fee: number;
+    feeGst: number;
+    settlementId: string;
+    auctionOutcome: string;
+    refundDue: number;
+    remarks: string;
+}
+export interface ReportRefundRow {
+    paymentRef: string;
+    refundId: string;
+    initiatedOn: string | null;
+    processedOn: string | null;
+    mode: string;
+    speed: string;
+    reason: string;
+    amount: number;
+    charge: number;
+    chargeGst: number;
+    status: string;
+    bankRef: string;
+    settlementId: string;
+    creditNote: string;
+    approvedBy: string;
+    remarks: string;
+}
+export interface ReportSettlementRow {
+    settlementId: string;
+    date: string | null;
+    utr: string;
+    razorpayAmount: number | null;
+}
+export interface PaymentsReport {
+    event: { id: string; title: string; eventDate: string };
+    generatedAt: string;
+    moneyIn: ReportMoneyInRow[];
+    refunds: ReportRefundRow[];
+    settlements: ReportSettlementRow[];
+    warnings: string[];
+}
+export const getPaymentsReport = (id: string) =>
+    apiClient<PaymentsReport>({ url: endpoints.eventPaymentsReport(id), method: 'GET' });
