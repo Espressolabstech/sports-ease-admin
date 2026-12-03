@@ -16,6 +16,7 @@ import EventLedger from './EventLedger';
 import HostViewersPanel from './HostViewersPanel';
 import AuctionAdminPanel from './auction/AuctionAdminPanel';
 import LeagueAdminPanel from './LeagueAdminPanel';
+import BatchRefundDialog from './BatchRefundDialog';
 import { FinancialBreakdown, PayoutBadge, PillTabs, Row, StatCard } from './shared';
 import { fmtDate, fmtDateTime, inr } from './format';
 
@@ -44,6 +45,8 @@ export default function AdminEventDetailPage() {
     const [voidReason, setVoidReason] = useState('');
     const [refunding, setRefunding] = useState<EventEntrantRow | null>(null);
     const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [batchPlayers, setBatchPlayers] = useState<EventEntrantRow[] | null>(null);
     const [testEmailOpen, setTestEmailOpen] = useState(false);
     const [testEmail, setTestEmail] = useState('');
     const [form, setForm] = useState({ method: 'Bank transfer', reference: '', notes: '', paidAt: new Date().toISOString().slice(0, 10) });
@@ -147,6 +150,19 @@ export default function AdminEventDetailPage() {
         playerFilter === 'confirmed' ? !e.waitlisted : playerFilter === 'waitlist' ? e.waitlisted : playerFilter === 'attention' ? e.needsAttention : true,
     );
     const attention = entrants.filter((e) => e.needsAttention).length;
+    // Batch refunds: only players the server says can be refunded, in the current view.
+    const refundable = filtered.filter((e) => e.canRefund);
+    const selectedRows = refundable.filter((e) => selected.has(e.id));
+    const allSelected = refundable.length > 0 && selectedRows.length === refundable.length;
+    const toggle = (id: string) =>
+        setSelected((s) => {
+            const n = new Set(s);
+            if (n.has(id)) n.delete(id);
+            else n.add(id);
+            return n;
+        });
+    const selectFirst = (n: number) => setSelected(new Set(refundable.slice(0, n).map((e) => e.id)));
+    const batchMode = can('events.payouts') && refundable.length > 0;
 
     return (
         <div className="space-y-6">
@@ -269,8 +285,39 @@ export default function AdminEventDetailPage() {
                             ...(attention > 0 ? [{ key: 'attention' as PlayerFilter, label: `Needs attention (${attention})` }] : []),
                         ]}
                         value={playerFilter}
-                        onChange={setPlayerFilter}
+                        onChange={(f) => {
+                            setPlayerFilter(f);
+                            setSelected(new Set());
+                        }}
                     />
+                    {batchMode && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-card px-4 py-3 shadow-sm">
+                            <span className="mr-1 text-sm font-medium">Batch refund</span>
+                            <span className="text-xs text-muted-foreground">Select:</span>
+                            {[10, 20].map((n) => (
+                                <Button key={n} size="sm" variant="outline" disabled={refundable.length < 1} onClick={() => selectFirst(n)}>
+                                    First {Math.min(n, refundable.length)}
+                                </Button>
+                            ))}
+                            <Button size="sm" variant="outline" onClick={() => selectFirst(refundable.length)}>
+                                All ({refundable.length})
+                            </Button>
+                            {selectedRows.length > 0 && (
+                                <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                                    Clear
+                                </Button>
+                            )}
+                            <div className="ml-auto flex items-center gap-3">
+                                <span className="text-sm text-muted-foreground">
+                                    {selectedRows.length} selected
+                                    {selectedRows.length > 0 && ` · ${inr(selectedRows.length * event.priceInr)}`}
+                                </span>
+                                <Button size="sm" className={lime} disabled={selectedRows.length === 0} onClick={() => setBatchPlayers(selectedRows)}>
+                                    Refund selected
+                                </Button>
+                            </div>
+                        </div>
+                    )}
                     <div className="rounded-xl bg-card shadow-sm">
                         {filtered.length === 0 ? (
                             <p className="py-14 text-center text-sm text-muted-foreground">No players in this view.</p>
@@ -279,6 +326,17 @@ export default function AdminEventDetailPage() {
                                 <table className="w-full text-sm">
                                     <thead>
                                         <tr className="border-b border-border text-left">
+                                            {batchMode && (
+                                                <th className="w-10 px-4 py-3">
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label="Select all refundable players"
+                                                        className="h-4 w-4 cursor-pointer accent-[hsl(var(--admin-lime))]"
+                                                        checked={allSelected}
+                                                        onChange={() => (allSelected ? setSelected(new Set()) : selectFirst(refundable.length))}
+                                                    />
+                                                </th>
+                                            )}
                                             {['Player', 'Phone', 'Status', 'Payment', 'Source', 'Registered', 'Razorpay order', ...(can('events.payouts') ? [''] : [])].map((h, i) => (
                                                 <th key={i} className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">{h}</th>
                                             ))}
@@ -286,7 +344,20 @@ export default function AdminEventDetailPage() {
                                     </thead>
                                     <tbody>
                                         {filtered.map((p) => (
-                                            <tr key={p.id} className="border-b border-border last:border-0">
+                                            <tr key={p.id} className={`border-b border-border last:border-0 ${selected.has(p.id) && p.canRefund ? 'bg-muted/50' : ''}`}>
+                                                {batchMode && (
+                                                    <td className="w-10 px-4 py-3">
+                                                        {p.canRefund && (
+                                                            <input
+                                                                type="checkbox"
+                                                                aria-label={`Select ${p.name}`}
+                                                                className="h-4 w-4 cursor-pointer accent-[hsl(var(--admin-lime))]"
+                                                                checked={selected.has(p.id)}
+                                                                onChange={() => toggle(p.id)}
+                                                            />
+                                                        )}
+                                                    </td>
+                                                )}
                                                 <td className="px-4 py-3 font-medium">{p.name}</td>
                                                 <td className="px-4 py-3 text-muted-foreground">{p.phone ?? '—'}</td>
                                                 <td className="px-4 py-3">
@@ -495,6 +566,20 @@ export default function AdminEventDetailPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {eventId && batchPlayers && (
+                <BatchRefundDialog
+                    eventId={eventId}
+                    price={event.priceInr}
+                    players={batchPlayers}
+                    open
+                    onClose={() => setBatchPlayers(null)}
+                    onFinished={(ids) => {
+                        setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
+                        refresh();
+                    }}
+                />
+            )}
 
             <Dialog open={!!refunding} onOpenChange={(o) => !o && !refundMutation.isPending && setRefunding(null)}>
                 <DialogContent>
