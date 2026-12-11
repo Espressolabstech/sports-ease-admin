@@ -10,7 +10,8 @@ import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
-import { createEventPayout, getEventDetail, refundEventEntrant, sendTestRefundEmail, voidEventPayout, type EventEntrantRow, type EventPayoutRecord } from '../../api/adapters/events';
+import { Switch } from '../../components/ui/switch';
+import { createEventPayout, getEventDetail, refundEventEntrant, rejectRefundRequest, sendTestRefundEmail, setEventSponsorsEnabled, voidEventPayout, exportEventBundle, type EventEntrantRow, type EventPayoutRecord } from '../../api/adapters/events';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import EventLedger from './EventLedger';
 import HostViewersPanel from './HostViewersPanel';
@@ -49,6 +50,8 @@ export default function AdminEventDetailPage() {
     const [voidReason, setVoidReason] = useState('');
     const [refunding, setRefunding] = useState<EventEntrantRow | null>(null);
     const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
+    const [rejecting, setRejecting] = useState<EventEntrantRow | null>(null);
+    const [rejectNote, setRejectNote] = useState('');
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [batchPlayers, setBatchPlayers] = useState<EventEntrantRow[] | null>(null);
     const [reportOpen, setReportOpen] = useState(false);
@@ -94,6 +97,16 @@ export default function AdminEventDetailPage() {
         onError: (err: any) => toast.error(err.message || 'Could not void payout'),
     });
 
+    const rejectMutation = useMutation({
+        mutationFn: () => rejectRefundRequest(eventId!, rejecting!.id, rejectNote.trim()),
+        onSuccess: () => {
+            toast.success(`Refund request from ${rejecting?.name} rejected`);
+            setRejecting(null);
+            refresh();
+        },
+        onError: (err: { message?: string }) => toast.error(err.message || 'Could not reject the request'),
+    });
+
     const refundMutation = useMutation({
         mutationFn: () => refundEventEntrant(eventId!, refunding!.id, { amount: Number(refundForm.amount), reason: refundForm.reason.trim() || undefined }),
         onSuccess: (res) => {
@@ -118,8 +131,30 @@ export default function AdminEventDetailPage() {
         },
         onError: (err: { message?: string }) => toast.error(err.message || 'Could not send the test email'),
     });
+    // Downloads the tournament as a file, to import into another dashboard (staging → production).
+    const exportMutation = useMutation({
+        mutationFn: () => exportEventBundle(eventId!),
+        onSuccess: (bundle) => {
+            const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${bundle.event.slug}.playpass-event.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            toast.success(`${bundle.event.title} exported. Import the file from Events on the other dashboard.`);
+        },
+        onError: (err: { message?: string }) => toast.error(err.message || 'Could not export the tournament'),
+    });
+    const sponsorsMutation = useMutation({
+        mutationFn: (enabled: boolean) => setEventSponsorsEnabled(eventId!, enabled),
+        onSuccess: (_res, enabled) => {
+            toast.success(enabled ? `Sponsors switched on for ${data?.event.title ?? 'this event'}.` : `Sponsors switched off for ${data?.event.title ?? 'this event'}.`);
+            refresh();
+        },
+        onError: (err: { message?: string }) => toast.error(err.message || 'Could not change the sponsor section'),
+    });
     const openRefund = (p: EventEntrantRow) => {
-        setRefundForm({ amount: String(data?.event.priceInr ?? ''), reason: '' });
+        setRefundForm({ amount: String(data?.event.priceInr ?? ''), reason: p.refundRequest?.status === 'REQUESTED' ? (p.refundRequest.reason ?? '') : '' });
         setRefunding(p);
     };
 
@@ -181,6 +216,11 @@ export default function AdminEventDetailPage() {
                             <h1 className="text-xl font-bold text-foreground">{event.title}</h1>
                             <StatusBadge status={event.phase} />
                             <PayoutBadge status={payout.status} />
+                            {event.format === 'Manual' && (
+                                <Button size="sm" variant="outline" className="ml-2" disabled={exportMutation.isPending} onClick={() => exportMutation.mutate()}>
+                                    <Download className="mr-1.5 h-4 w-4" /> {exportMutation.isPending ? 'Exporting…' : 'Export event'}
+                                </Button>
+                            )}
                             {canPay && (
                                 <Button size="sm" className={`ml-2 ${lime}`} onClick={openPayoutDialog}>
                                     Mark payout done · {inr(payout.balanceDue)}
@@ -252,6 +292,25 @@ export default function AdminEventDetailPage() {
                         </div>
                     </div>
                     <div className="space-y-6">
+                        <section aria-label="Sponsors" className="rounded-xl bg-card p-6 shadow-sm">
+                            <h2 className="mb-2 text-sm font-semibold">Sponsors</h2>
+                            <div className="flex items-start justify-between gap-4">
+                                <div className="min-w-0">
+                                    <span className="block text-sm font-medium">Sponsor section</span>
+                                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                                        {event.sponsorsEnabled !== false
+                                            ? `On, as for every tournament. The host manages sponsors and players see them on the live page. ${event.sponsors?.length ?? 0} added.`
+                                            : "Hidden for this tournament. The host can't manage sponsors and none show on the live page; the saved list is kept."}
+                                    </span>
+                                </div>
+                                <Switch
+                                    aria-label="Sponsor section"
+                                    checked={event.sponsorsEnabled !== false}
+                                    disabled={!can('events.manage') || sponsorsMutation.isPending}
+                                    onCheckedChange={(enabled) => sponsorsMutation.mutate(enabled)}
+                                />
+                            </div>
+                        </section>
                         <div className="rounded-xl bg-card p-6 shadow-sm">
                             <h2 className="mb-2 text-sm font-semibold">Play progress</h2>
                             <div className="divide-y divide-border">
@@ -398,7 +457,15 @@ export default function AdminEventDetailPage() {
                                                     ) : (
                                                         <StatusBadge status="Unpaid" variant="red" />
                                                     )}
-                                                    {p.needsAttention && <span className="ml-2 text-xs font-medium text-[hsl(var(--admin-status-amber))]">Promote or refund</span>}
+                                                    {p.needsAttention && p.waitlisted && <span className="ml-2 text-xs font-medium text-[hsl(var(--admin-status-amber))]">Promote or refund</span>}
+                                                    {p.refundRequest && (
+                                                        <div className="mt-1">
+                                                            <StatusBadge status={p.refundRequest.status === 'REQUESTED' ? 'Refund requested' : 'Refund rejected'} variant={p.refundRequest.status === 'REQUESTED' ? 'amber' : 'red'} />
+                                                            {(p.refundRequest.status === 'REQUESTED' ? p.refundRequest.reason : p.refundRequest.note) && (
+                                                                <div className="mt-1 max-w-[16rem] text-xs text-muted-foreground">{p.refundRequest.status === 'REQUESTED' ? p.refundRequest.reason : p.refundRequest.note}</div>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     {p.manualPayment && (
                                                         <div className="mt-1 flex items-center gap-2">
                                                             <StatusBadge status="Manual (QR)" variant="amber" />
@@ -426,9 +493,23 @@ export default function AdminEventDetailPage() {
                                                 {can('events.payouts') && (
                                                     <td className="px-4 py-3 text-right">
                                                         {p.canRefund ? (
-                                                            <Button size="sm" variant="outline" onClick={() => openRefund(p)}>
-                                                                Refund
-                                                            </Button>
+                                                            <div className="flex justify-end gap-2">
+                                                                <Button size="sm" variant="outline" onClick={() => openRefund(p)}>
+                                                                    Refund
+                                                                </Button>
+                                                                {p.refundRequest?.status === 'REQUESTED' && (
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        onClick={() => {
+                                                                            setRejectNote('');
+                                                                            setRejecting(p);
+                                                                        }}
+                                                                    >
+                                                                        Reject
+                                                                    </Button>
+                                                                )}
+                                                            </div>
                                                         ) : (
                                                             p.refundBlockedReason && <span className="whitespace-nowrap text-xs text-muted-foreground">{p.refundBlockedReason}</span>
                                                         )}
@@ -659,6 +740,27 @@ export default function AdminEventDetailPage() {
                             onClick={() => refundMutation.mutate()}
                         >
                             {refundMutation.isPending ? 'Refunding…' : `Refund ${inr(Number(refundForm.amount) || 0)}`}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={!!rejecting} onOpenChange={(o) => !o && !rejectMutation.isPending && setRejecting(null)}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Reject {rejecting?.name}'s refund request?</DialogTitle>
+                        <DialogDescription>
+                            They keep their registration and see your note on their pass. They can ask again later if their situation changes.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {rejecting?.refundRequest?.reason && <p className="text-sm text-muted-foreground">Their reason: {rejecting.refundRequest.reason}</p>}
+                    <Textarea placeholder="Why the refund is rejected (shown to the player)" value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} />
+                    <DialogFooter>
+                        <Button variant="outline" disabled={rejectMutation.isPending} onClick={() => setRejecting(null)}>
+                            Cancel
+                        </Button>
+                        <Button disabled={rejectMutation.isPending || !rejectNote.trim()} onClick={() => rejectMutation.mutate()}>
+                            {rejectMutation.isPending ? 'Rejecting…' : 'Reject request'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

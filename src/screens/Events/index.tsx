@@ -23,6 +23,7 @@ import { getEventsSummary, listEventHosts, listEvents } from '../../api/adapters
 import { FinancialBreakdown, Pager, PayoutBadge, PillTabs, StatCard, TableSkeleton } from './shared';
 import EventLedger from './EventLedger';
 import CreateEventDialog from './CreateEventDialog';
+import ImportEventDialog from './ImportEventDialog';
 import { Button } from '../../components/ui/button';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
 import { fmtDate, fillLabel, inr } from './format';
@@ -200,7 +201,10 @@ function TournamentsTab() {
                     </SelectContent>
                 </Select>
                 {can('events.manage') && (
-                    <CreateEventDialog onCreated={() => queryClient.invalidateQueries({ queryKey: ['admin-events-list'] })} />
+                    <>
+                        <ImportEventDialog />
+                        <CreateEventDialog onCreated={() => queryClient.invalidateQueries({ queryKey: ['admin-events-list'] })} />
+                    </>
                 )}
             </div>
 

@@ -9,6 +9,10 @@ import VenueReview from '../screens/Venues/VenueReview';
 import OnboardVenue from '../screens/Venues/OnboardVenue';
 import Bookings from '../screens/Bookings/index';
 import Players from '../screens/Players/index';
+import OfficialHosts from '../screens/Hosts';
+import HostProfile from '../screens/Hosts/HostProfile';
+import Activity from '../screens/Activity';
+import Raters from '../screens/Raters/index';
 import Courts from '../screens/Courts/index';
 import Payouts from '../screens/Payouts/index';
 import Ledger from '../screens/Ledger/index';
@@ -42,6 +46,10 @@ export const router = createBrowserRouter([
             { path: 'events/:eventId', element: <RequirePermission permission="events.view"><EventDetail /></RequirePermission> },
             { path: 'event-hosts/:hostId', element: <RequirePermission permission="events.view"><EventHostDetail /></RequirePermission> },
             { path: 'players', element: <RequirePermission permission="players.view"><Players /></RequirePermission> },
+            { path: 'raters', element: <RequirePermission permission="players.view"><Raters /></RequirePermission> },
+            { path: 'hosts', element: <RequirePermission permission="events.view"><OfficialHosts /></RequirePermission> },
+            { path: 'hosts/:id', element: <RequirePermission permission="events.view"><HostProfile /></RequirePermission> },
+            { path: 'activity', element: <RequirePermission permission="events.view"><Activity /></RequirePermission> },
             { path: 'courts', element: <RequirePermission permission="courts.view"><Courts /></RequirePermission> },
             { path: 'payouts', element: <RequirePermission permission="payouts.view"><Payouts /></RequirePermission> },
             { path: 'ledger', element: <RequirePermission permission="ledger.view"><Ledger /></RequirePermission> },

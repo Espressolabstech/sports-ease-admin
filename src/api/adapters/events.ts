@@ -156,6 +156,8 @@ export interface EventEntrantRow {
     canRefund: boolean;
     /** Auction events: why this paid player can't be refunded (in a team, or backed out after selection). */
     refundBlockedReason?: string | null;
+    /** Asked for at registration (by the player or host). Approve with Refund; reject with a note. */
+    refundRequest?: { status: 'REQUESTED' | 'REJECTED'; reason: string | null; note: string | null; requestedAt: string | null } | null;
     registeredAt: string;
     needsAttention: boolean;
     /**
@@ -185,6 +187,9 @@ export interface EventDetail {
         sport: string;
         format: string;
         phase: EventPhase;
+        /** The sponsor section: PlayPass's switch, and the host's saved list (kept while switched off). */
+        sponsorsEnabled?: boolean;
+        sponsors?: unknown[];
         skillLevel: string;
         goldenPoint: boolean;
         eventDate: string;
@@ -312,6 +317,35 @@ export const refundEventEntrant = (eventId: string, entrantId: string, data: { a
 /** Sends the refund email with dummy data to any address (nothing is refunded). */
 export const sendTestRefundEmail = (eventId: string, email: string) =>
     apiClient<{ to: string }>({ url: endpoints.eventRefundEmailTest(eventId), method: 'POST', data: { email } });
+
+export const rejectRefundRequest = (eventId: string, entrantId: string, note: string) =>
+    apiClient({ url: endpoints.eventRefundRequest(eventId, entrantId), method: 'PUT', data: { note } });
+
+export const setEventSponsorsEnabled = (eventId: string, enabled: boolean) =>
+    apiClient<{ sponsorsEnabled: boolean }>({ url: endpoints.eventSponsorsEnabled(eventId), method: 'PUT', data: { enabled } });
+
+// ───── Copy a Manual tournament between dashboards (staging → production) ─────
+/** The exported file. Only the parts the import screen shows are typed; the rest passes through unchanged. */
+export interface EventBundle {
+    kind: 'playpass-event';
+    version: number;
+    exportedAt: string;
+    host: { name: string; members: { name: string; phone: string; role: string }[] } | null;
+    event: { slug: string; title: string; eventDate: string; venueName: string; venueArea: string | null; format: string };
+    entrants: unknown[];
+    [key: string]: unknown;
+}
+export interface EventImportResult {
+    eventId: string;
+    slug: string;
+    title: string;
+    host: { name: string; created: boolean; membersAdded: number } | null;
+    players: number;
+    skipped: string[];
+}
+export const exportEventBundle = (eventId: string) => apiClient<EventBundle>({ url: endpoints.eventExport(eventId), method: 'GET' });
+export const importEventBundle = (bundle: EventBundle) =>
+    apiClient<EventImportResult>({ url: endpoints.eventImport, method: 'POST', data: { bundle } });
 
 // ───── Court Collective league: per-team round locks + change ledger ─────
 export type LeagueLockState = 'locked' | 'unlocked' | 'auto';
